@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airdrop Task Court · Internet Court × GenLayer × x402</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="mark" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0z"/><path d="M19 7l-3 7a3 3 0 0 0 6 0z"/><path d="M8 21h8"/></svg>
+    </div>
+    <div>
+      <div class="name">Airdrop Task Court</div>
+      <div class="sub">Pay for tasks. Money moves only when the proof holds up.</div>
+    </div>
+  </div>
+  <div class="built">
+    <span class="muted small">Built with</span>
+    <span class="pill">Internet Court</span><span class="pill">GenLayer</span><span class="pill">x402</span>
+    <button id="connect" class="btn dark">Connect wallet</button>
+  </div>
+</header>
+
+<main>
+  <div id="notice" class="notice" hidden></div>
+
+  <div class="grid">
+    <section class="card">
+      <div class="card-head"><h2>1 · Post a task</h2><span class="role">PROJECT</span></div>
+      <label>Task<input id="title" maxlength="140" placeholder="Quote our launch tweet with your honest take"></label>
+      <label>Rule the court will check (plain words)
+        <textarea id="rule" rows="3" maxlength="1000" placeholder="Quote must be public, mention @ProjectX, at least 15 original words. Account older than 30 days."></textarea>
+      </label>
+      <div class="two">
+        <label>Reward<select id="reward"></select></label>
+        <label>Task ID<input id="taskId" maxlength="40"></label>
+      </div>
+      <button id="post" class="btn accent">Pay into escrow (x402)</button>
+      <div class="muted small">Base Sepolia testnet USDC · held in escrow until the court decides</div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>2 · Submit proof</h2><span class="role">HUNTER</span></div>
+      <label>Task<select id="taskPick"><option value="">Loading tasks…</option></select></label>
+      <div id="taskInfo" class="info muted small">Pick an open task.</div>
+      <label>Proof link<input id="proof" placeholder="https://x.com/you/status/…"></label>
+      <label>Payout wallet (Base Sepolia)<input id="payout" placeholder="0x…"></label>
+      <button id="submit" class="btn dark">Send to the court</button>
+      <div class="muted small">GenLayer validators open the link themselves. No screenshots, no "trust me bro".</div>
+    </section>
+
+    <section class="card verdict">
+      <div class="card-head"><h2>3 · Court verdict</h2><span class="role">GENLAYER JURY</span></div>
+      <div class="vrow"><div id="badge" class="badge idle">WAITING</div><div id="vnote" class="muted small">No verdict yet.</div></div>
+      <div id="reason" class="reason">The jury's reasoning will appear here.</div>
+      <div id="links" class="small"></div>
+      <label>Appeal note<input id="appealNote" maxlength="500" placeholder="Why should the jury look again?"></label>
+      <div class="two">
+        <button id="refresh" class="btn ghost">Refresh</button>
+        <button id="appeal" class="btn outline">Appeal (second jury)</button>
+      </div>
+    </section>
+  </div>
+
+  <section class="how">
+    <h3>How the money moves</h3>
+    <div class="steps">
+      <div><b>x402 payment</b><br>The project pays the reward through an x402 paywall. It sits in escrow.</div>
+      <div><b>Proof check</b><br>The GenLayer contract reads the live link and checks it against the plain-words rule.</div>
+      <div><b>Verdict on-chain</b><br>Validators running different AI models must agree. The reason is stored on-chain.</div>
+      <div><b>Release or refund</b><br>Pass: the hunter is paid. Fail: the project gets it back. The payout is verified on-chain too.</div>
+    </div>
+  </section>
+  <p id="log" class="log small muted"></p>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
