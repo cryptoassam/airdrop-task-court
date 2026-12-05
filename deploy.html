@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploy TaskCourt · Airdrop Task Court</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  main { max-width: 720px; }
+  .step { display: flex; gap: 14px; align-items: flex-start; }
+  .num { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; display: grid; place-items: center; }
+  .ok-box { background: #eaf7f0; border: 1px solid var(--ok); border-radius: 12px; padding: 14px; font-size: 14px; line-height: 1.6; word-break: break-all; }
+  code { background: #f6f7fa; padding: 2px 6px; border-radius: 6px; }
+  .log { min-height: 60px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="mark" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0z"/><path d="M19 7l-3 7a3 3 0 0 0 6 0z"/><path d="M8 21h8"/></svg>
+    </div>
+    <div>
+      <div class="name">Deploy TaskCourt</div>
+      <div class="sub">One click: put the court contract on GenLayer Testnet Bradbury</div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div id="notice" class="notice" hidden></div>
+
+  <section class="card">
+    <div class="step"><div class="num">1</div><div>
+      <b>Get testnet GEN</b><br>
+      <span class="muted small">Deploying costs a little testnet GEN. Claim free GEN at
+      <a href="https://testnet-faucet.genlayer.foundation" target="_blank" rel="noopener">testnet-faucet.genlayer.foundation</a> for the wallet you will sign with.</span>
+    </div></div>
+
+    <div class="step"><div class="num">2</div><div style="flex:1">
+      <b>Escrow wallet (Base Sepolia)</b><br>
+      <span class="muted small">The address that receives task payments. Filled from <code>server/.env</code> (ESCROW_ADDRESS).</span>
+      <input id="escrow" placeholder="0x…" style="width:100%;margin-top:8px">
+    </div></div>
+
+    <div class="step"><div class="num">3</div><div style="flex:1">
+      <b>Deploy</b><br>
+      <span class="muted small">MetaMask will ask to add/switch to GenLayer Bradbury, then to sign one transaction.</span>
+      <div style="margin-top:10px"><button id="deploy" class="btn accent" style="width:100%">Connect MetaMask &amp; Deploy</button></div>
+    </div></div>
+  </section>
+
+  <div id="result" style="margin-top:20px" hidden></div>
+  <p id="log" class="log small muted"></p>
+</main>
+
+<script type="module">
+import { createClient } from "https://esm.sh/genlayer-js@2";
+import { testnetBradbury } from "https://esm.sh/genlayer-js@2/chains";
+import { TransactionStatus } from "https://esm.sh/genlayer-js@2/types";
+
+const $ = (id) => document.getElementById(id);
+const EXPLORER = "https://explorer-bradbury.genlayer.com";
+const ADDR = /^0x[0-9a-fA-F]{40}$/;
+
+function log(m) { $("log").textContent = `${new Date().toLocaleTimeString()}  ${m}\n` + $("log").textContent; }
+function notice(m) { $("notice").hidden = !m; $("notice").textContent = m || ""; }
+
+// Prefill escrow from the local API
+fetch("/api/config").then(r => r.json()).then(c => {
+  if (c.escrow && ADDR.test(c.escrow) && !/^0x0{40}$/.test(c.escrow)) $("escrow").value = c.escrow;
+}).catch(() => {});
+
+// Pick MetaMask even when other wallet extensions (OKX, Rabby, Phantom…) also inject window.ethereum
+const wallets = [];
+window.addEventListener("eip6963:announceProvider", (e) => wallets.push(e.detail));
+window.dispatchEvent(new Event("eip6963:requestProvider"));
+function pickProvider() {
+  const mm = wallets.find((w) => w.info?.rdns === "io.metamask");
+  if (mm) return { provider: mm.provider, name: "MetaMask" };
+  const eth = window.ethereum;
+  const inj = eth?.providers?.find?.((p) => p.isMetaMask) || eth;
+  return inj ? { provider: inj, name: inj.isMetaMask ? "MetaMask" : "browser wallet" } : null;
+}
+
+// Add / switch to GenLayer Bradbury ourselves (genlayer-js connect() needs MetaMask Snaps)
+async function switchToBradbury(provider) {
+  const c = testnetBradbury;
+  const hex = "0x" + Number(c.id || 4221).toString(16);
+  try {
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex }] });
+  } catch (e) {
+    if (e.code !== 4902 && !/unrecognized|not added|unknown chain/i.test(e.message || "")) throw e;
+    await provider.request({
+      method: "wallet_addEthereumChain",
+      params: [{
+        chainId: hex,
+        chainName: "GenLayer Testnet Bradbury",
+        nativeCurrency: { name: "GEN", symbol: "GEN", decimals: 18 },
+        rpcUrls: c.rpcUrls?.default?.http?.length ? c.rpcUrls.default.http : ["https://rpc-bradbury.genlayer.com"],
+        blockExplorerUrls: [EXPLORER],
+      }],
+    });
+  }
+  const now = await provider.request({ method: "eth_chainId" });
+  if (parseInt(now, 16) !== Number(c.id || 4221)) throw new Error(`Wallet abhi chain ${parseInt(now, 16)} pe hai, Bradbury (${c.id || 4221}) pe switch nahi hua.`);
+}
+
+function findAddress(r) {
+  const cands = [
+    r?.txDataDecoded?.contractAddress, r?.data?.contract_address, r?.data?.contractAddress,
+    r?.contract_address, r?.recipient, r?.to_address,
+  ];
+  return cands.find(a => typeof a === "string" && ADDR.test(a) && !/^0x0{40}$/.test(a)) || null;
+}
+
+$("deploy").onclick = async () => {
+  notice("");
+  const btn = $("deploy");
+  const escrow = $("escrow").value.trim();
+  if (!ADDR.test(escrow) || /^0x0{40}$/.test(escrow)) return notice("Escrow wallet address sahi daalo (0x… 42 characters).");
+  const picked = pickProvider();
+  if (!picked) return notice("MetaMask nahi mila. Ye page Chrome me kholo jisme MetaMask installed hai.");
+  const provider = picked.provider;
+  btn.disabled = true;
+  try {
+    btn.textContent = "Connecting MetaMask…";
+    const [account] = await provider.request({ method: "eth_requestAccounts" });
+    log(`Wallet (${picked.name}): ${account}`);
+
+    const code = await (await fetch("/contract.py")).text();
+    if (!code.includes("class TaskCourt")) throw new Error("Contract file load nahi hua (/contract.py).");
+    log(`Contract loaded (${code.length} chars)`);
+
+    btn.textContent = "Switching to Bradbury…";
+    await switchToBradbury(provider);
+    const bal = BigInt(await provider.request({ method: "eth_getBalance", params: [account, "latest"] }));
+    log(`GEN balance: ${(Number(bal) / 1e18).toFixed(4)} GEN`);
+    if (bal === 0n) throw new Error("Is wallet me 0 GEN hai. Pehle faucet se GEN lo, phir dobara Deploy dabao.");
+
+    const client = createClient({ chain: testnetBradbury, account, provider });
+
+    // Bradbury charges GenLayer fees: quote them first, then pass {distribution, feeValue}
+    btn.textContent = "Calculating fee…";
+    const est = await client.estimateTransactionFees({});
+    const fees = { distribution: est.distribution, feeValue: est.feeValue };
+    if (est.messageAllocations) fees.messageAllocations = est.messageAllocations;
+    const feeGen = Number(BigInt(est.feeValue ?? 0)) / 1e18;
+    log(`Deploy fee: ~${feeGen.toFixed(4)} GEN`);
+    if (BigInt(est.feeValue ?? 0) >= bal) throw new Error(`Fee (~${feeGen.toFixed(4)} GEN) wallet balance se zyada hai. Faucet se aur GEN lo.`);
+
+    btn.textContent = "Sign in MetaMask…";
+    const hash = await client.deployContract({ code, args: [escrow], leaderOnly: false, fees });
+    log(`Deploy tx sent: ${hash}`);
+    $("result").hidden = false;
+    $("result").innerHTML = `<div class="info">Transaction bhej diya. Validators check kar rahe hain, 1–5 minute lag sakte hain…<br>
+      Tx: <a href="${EXPLORER}/tx/${hash}" target="_blank" rel="noopener">${hash}</a></div>`;
+
+    btn.textContent = "Waiting for validators…";
+    const receipt = await client.waitForTransactionReceipt({
+      hash, status: TransactionStatus?.ACCEPTED ?? "ACCEPTED", retries: 120, interval: 5000,
+    });
+    console.log("receipt", receipt);
+    const addr = findAddress(receipt);
+    if (!addr) {
+      $("result").innerHTML = `<div class="info">Tx accept ho gaya, par address page pe nahi mila. Explorer pe tx kholo, wahan contract address dikhega:<br>
+        <a href="${EXPLORER}/tx/${hash}" target="_blank" rel="noopener">${hash}</a></div>`;
+      return;
+    }
+    log(`Contract address: ${addr}`);
+    $("result").innerHTML = `<div class="ok-box"><b>Deployed ✅</b><br>
+      Contract address: <b>${addr}</b><br>
+      <a href="${EXPLORER}/address/${addr}" target="_blank" rel="noopener">Explorer pe dekho</a> ·
+      <a href="${EXPLORER}/tx/${hash}" target="_blank" rel="noopener">Deploy tx</a><br><br>
+      Ye address copy karke Claude ko bhejo. Wo <code>server/.env</code> me GENLAYER_CONTRACT me jayega.</div>`;
+  } catch (e) {
+    console.error(e);
+    notice("Error: " + (e.shortMessage || e.message || String(e)));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Connect MetaMask & Deploy";
+  }
+};
+</script>
+</body>
+</html>
