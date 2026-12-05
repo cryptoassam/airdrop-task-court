@@ -71,6 +71,11 @@ for (const usdc of REWARD_TIERS) {
   });
 }
 
+// Contract source for the one-click deploy page (web/deploy.html)
+app.get("/contract.py", (_req, res) => {
+  res.type("text/plain").sendFile(path.join(here, "..", "..", "contracts", "task_court.py"));
+});
+
 app.use(express.static(path.join(here, "..", "..", "web")));
 
 app.listen(config.port, () => {
