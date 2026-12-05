@@ -72,41 +72,6 @@ fetch("/api/config").then(r => r.json()).then(c => {
   if (c.escrow && ADDR.test(c.escrow) && !/^0x0{40}$/.test(c.escrow)) $("escrow").value = c.escrow;
 }).catch(() => {});
 
-// Pick MetaMask even when other wallet extensions (OKX, Rabby, Phantom…) also inject window.ethereum
-const wallets = [];
-window.addEventListener("eip6963:announceProvider", (e) => wallets.push(e.detail));
-window.dispatchEvent(new Event("eip6963:requestProvider"));
-function pickProvider() {
-  const mm = wallets.find((w) => w.info?.rdns === "io.metamask");
-  if (mm) return { provider: mm.provider, name: "MetaMask" };
-  const eth = window.ethereum;
-  const inj = eth?.providers?.find?.((p) => p.isMetaMask) || eth;
-  return inj ? { provider: inj, name: inj.isMetaMask ? "MetaMask" : "browser wallet" } : null;
-}
-
-// Add / switch to GenLayer Bradbury ourselves (genlayer-js connect() needs MetaMask Snaps)
-async function switchToBradbury(provider) {
-  const c = testnetBradbury;
-  const hex = "0x" + Number(c.id || 4221).toString(16);
-  try {
-    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex }] });
-  } catch (e) {
-    if (e.code !== 4902 && !/unrecognized|not added|unknown chain/i.test(e.message || "")) throw e;
-    await provider.request({
-      method: "wallet_addEthereumChain",
-      params: [{
-        chainId: hex,
-        chainName: "GenLayer Testnet Bradbury",
-        nativeCurrency: { name: "GEN", symbol: "GEN", decimals: 18 },
-        rpcUrls: c.rpcUrls?.default?.http?.length ? c.rpcUrls.default.http : ["https://rpc-bradbury.genlayer.com"],
-        blockExplorerUrls: [EXPLORER],
-      }],
-    });
-  }
-  const now = await provider.request({ method: "eth_chainId" });
-  if (parseInt(now, 16) !== Number(c.id || 4221)) throw new Error(`Wallet abhi chain ${parseInt(now, 16)} pe hai, Bradbury (${c.id || 4221}) pe switch nahi hua.`);
-}
-
 function findAddress(r) {
   const cands = [
     r?.txDataDecoded?.contractAddress, r?.data?.contract_address, r?.data?.contractAddress,
@@ -120,38 +85,23 @@ $("deploy").onclick = async () => {
   const btn = $("deploy");
   const escrow = $("escrow").value.trim();
   if (!ADDR.test(escrow) || /^0x0{40}$/.test(escrow)) return notice("Escrow wallet address sahi daalo (0x… 42 characters).");
-  const picked = pickProvider();
-  if (!picked) return notice("MetaMask nahi mila. Ye page Chrome me kholo jisme MetaMask installed hai.");
-  const provider = picked.provider;
+  if (!window.ethereum) return notice("MetaMask nahi mila. Ye page Chrome me kholo jisme MetaMask installed hai.");
   btn.disabled = true;
   try {
     btn.textContent = "Connecting MetaMask…";
-    const [account] = await provider.request({ method: "eth_requestAccounts" });
-    log(`Wallet (${picked.name}): ${account}`);
+    const [account] = await window.ethereum.request({ method: "eth_requestAccounts" });
+    log(`Wallet: ${account}`);
 
     const code = await (await fetch("/contract.py")).text();
     if (!code.includes("class TaskCourt")) throw new Error("Contract file load nahi hua (/contract.py).");
     log(`Contract loaded (${code.length} chars)`);
 
+    const client = createClient({ chain: testnetBradbury, account, provider: window.ethereum });
     btn.textContent = "Switching to Bradbury…";
-    await switchToBradbury(provider);
-    const bal = BigInt(await provider.request({ method: "eth_getBalance", params: [account, "latest"] }));
-    log(`GEN balance: ${(Number(bal) / 1e18).toFixed(4)} GEN`);
-    if (bal === 0n) throw new Error("Is wallet me 0 GEN hai. Pehle faucet se GEN lo, phir dobara Deploy dabao.");
-
-    const client = createClient({ chain: testnetBradbury, account, provider });
-
-    // Bradbury charges GenLayer fees: quote them first, then pass {distribution, feeValue}
-    btn.textContent = "Calculating fee…";
-    const est = await client.estimateTransactionFees({});
-    const fees = { distribution: est.distribution, feeValue: est.feeValue };
-    if (est.messageAllocations) fees.messageAllocations = est.messageAllocations;
-    const feeGen = Number(BigInt(est.feeValue ?? 0)) / 1e18;
-    log(`Deploy fee: ~${feeGen.toFixed(4)} GEN`);
-    if (BigInt(est.feeValue ?? 0) >= bal) throw new Error(`Fee (~${feeGen.toFixed(4)} GEN) wallet balance se zyada hai. Faucet se aur GEN lo.`);
+    await client.connect("testnetBradbury");
 
     btn.textContent = "Sign in MetaMask…";
-    const hash = await client.deployContract({ code, args: [escrow], leaderOnly: false, fees });
+    const hash = await client.deployContract({ code, args: [escrow], leaderOnly: false });
     log(`Deploy tx sent: ${hash}`);
     $("result").hidden = false;
     $("result").innerHTML = `<div class="info">Transaction bhej diya. Validators check kar rahe hain, 1–5 minute lag sakte hain…<br>
